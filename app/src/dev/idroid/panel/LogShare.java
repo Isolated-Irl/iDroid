@@ -48,7 +48,7 @@ final class LogShare {
         File zip = new File(dir, "idroid-logs-" + stamp + ".zip");
         File home = Kernel.home(c);
         try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
-            text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c) + "\n" + listing(home));
+            text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c) + "\nPanVK mode: " + Gpu.PanvkMode.current(c).name() + "\n" + listing(home));
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
             for (String name : SETTINGS) tail(out, name, new File(home, name), LOG_TAIL);
             logcat(out);

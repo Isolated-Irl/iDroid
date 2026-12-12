@@ -211,6 +211,11 @@ public final class SettingsActivity extends Activity {
         brightness.setMinimumHeight(dp(48));
         g.addView(follow);
         g.addView(brightness);
+        if (Gpu.panvkExperiment(this)) {
+            Gpu.PanvkMode mode = Gpu.PanvkMode.current(this);
+            row(group(null), "PanVK graphics mode", mode.label + " · takes effect after a full restart",
+                    v -> choosePanvkMode(mode));
+        }
         if (Gpu.carriesTurnip(this)) {
             Gpu.TurnipMode mode = Gpu.TurnipMode.current(this);
             row(group(null), getString(R.string.settings_turnip_mode),
@@ -227,6 +232,23 @@ public final class SettingsActivity extends Activity {
         g = group(null);
         row(g, getString(R.string.settings_about), null, v -> go(Page.ABOUT));
         row(g, getString(R.string.settings_licenses), null, v -> go(Page.LICENSES));
+    }
+
+    private void choosePanvkMode(Gpu.PanvkMode current) {
+        Gpu.PanvkMode[] modes = Gpu.PanvkMode.values();
+        String[] labels = new String[modes.length];
+        for (int i = 0; i < modes.length; i++) labels[i] = modes[i].label;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("PanVK graphics mode")
+                .setSingleChoiceItems(labels, current.ordinal(), (dialog, which) -> {
+                    modes[which].save(this);
+                    dialog.dismiss();
+                    render();
+                    android.widget.Toast.makeText(this, "Fully stop iDroid before restarting.",
+                            android.widget.Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void chooseTurnipMode(Gpu.TurnipMode current) {

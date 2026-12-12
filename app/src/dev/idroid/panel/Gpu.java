@@ -60,6 +60,28 @@ final class Gpu {
     /** Beside the root: the driver the last host that took a device had, "turnip" or "system". */
     private static final String DRIVER = "gpu-driver";
 
+    enum PanvkMode {
+        HYBRID("Hybrid (CPU compositor)"),
+        FULL("Full GPU (experimental)"),
+        CPU("CPU only (recovery)");
+        final String label;
+        PanvkMode(String label) { this.label = label; }
+        static PanvkMode current(Context c) {
+            String saved = c.getSharedPreferences("panel", Context.MODE_PRIVATE)
+                    .getString("panvk_mode", HYBRID.name());
+            try { return valueOf(saved); }
+            catch (IllegalArgumentException e) { return HYBRID; }
+        }
+        void save(Context c) {
+            c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
+                    .putString("panvk_mode", name()).apply();
+        }
+    }
+
+    static boolean panvkExperiment(Context c) {
+        return "dev.idroid.panel.panvk".equals(c.getPackageName());
+    }
+
     enum TurnipMode {
         SAFE(R.string.settings_turnip_safe, "TU_DEBUG=noubwc"),
         UBWC_HINT(R.string.settings_turnip_ubwc_hint, "TU_DEBUG=", "FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1"),
@@ -100,7 +122,11 @@ final class Gpu {
     static List<String> start(Context c, File home, PhoneDisplay display) {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
-        if (!host.exists() || new File(home, "no-gpu").exists()) return Collections.emptyList();
+        if (!host.exists() || new File(home, "no-gpu").exists()
+                || (panvkExperiment(c) && PanvkMode.current(c) == PanvkMode.CPU)) {
+            Log.i(TAG, "GPU disabled: CPU rendering");
+            return Collections.emptyList();
+        }
         File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
         try {
@@ -152,7 +178,12 @@ final class Gpu {
                             + (small && watch ? ", for the apps alone" : "") + ")");
                     remember(c, home, drv);
                     List<String> o = options(c, home, drv == Driver.PANVK);
-                    if (small && watch) Collections.addAll(o, "--gpu-not", "backboardd");
+                    boolean hybrid = drv == Driver.PANVK && panvkExperiment(c)
+                            && PanvkMode.current(c) == PanvkMode.HYBRID;
+                    if ((small && watch) || hybrid) {
+                        Collections.addAll(o, "--gpu-not", "backboardd");
+                        Log.i(TAG, "CPU compositor; GPU for eligible guest processes");
+                    }
                     return o;
                 }
                 boolean ended = end(p);
