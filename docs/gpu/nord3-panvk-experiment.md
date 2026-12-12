@@ -8,3 +8,7 @@ Experimental integration, adapted from [LensusCode's upstream PR #730](https://g
 - First test the Android loader path; this particular ICD may require its own loader. Do not fake driver features. Verify PanVK driverID and Vulkan floor; inspect swapchain support, BC decode and synchronization.
 - Stock and Turnip remain available; no-panvk beside the guest root disables experimental probing. This source branch does not yet change the application ID. Before any device install, build with an isolated package ID, provider authority, sockets and shortcuts; never uninstall or overwrite the existing app or firmware.
 - Gates: compile all native and Java sources; inspect APK and licenses; isolated probe, display and fallback tests; sustained frame pacing, thermal and restart checks. No build or device tests have been performed.
+
+## Packaging and isolated app
+
+The branch workflow now fetches the exact RC3-lowmem driver with a pinned SHA-256, gathers source notices, requires PanVK in the final APK, verifies signing and checks the isolated `dev.idroid.panel.panvk` identity. It does not publish releases. Source notice completeness and device behavior remain review gates. The new identity has separate Android app data; it does not reuse the original firmware installation automatically. The first attempt still uses the Android Vulkan loader; direct ICD integration is not implemented yet. Do not run both installations simultaneously. Do not distribute before license and device validation.

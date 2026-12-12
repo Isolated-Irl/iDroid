@@ -88,6 +88,10 @@ final class UpdateCheck {
 
     /** Asks GitHub on a thread of its own; the answer comes on the main thread. */
     static void check(Context c, Result result) {
+        if ("dev.idroid.panel.panvk".equals(c.getPackageName())) {
+            new Handler(Looper.getMainLooper()).post(() -> result.done(null, "Experimental build: use the fork's Actions artifacts."));
+            return;
+        }
         final String current = currentVersion(c);
         final boolean chinese = Locale.getDefault().getLanguage().equals("zh");
         Handler main = new Handler(Looper.getMainLooper());

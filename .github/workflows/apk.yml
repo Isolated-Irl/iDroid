@@ -78,7 +78,7 @@ jobs:
         id: driver
         with:
           path: build/gpu/driver
-          key: driver-${{ hashFiles('gpu/sources.lock', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/env.sh', '.github/workflows/apk.yml') }}
+          key: driver-${{ hashFiles('gpu/sources.lock', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'scripts/prepare-nord3-panvk.sh', 'gpu/host/vulkan_shim.*', 'gpu/env.sh', '.github/workflows/apk.yml') }}
 
       # The Metal bundle is built from the same sources and this tree's gpu/bundle alone, with
       # the Xcode this file names: kept whole, and not built where nothing of that changed.
@@ -132,7 +132,13 @@ jobs:
         env:
           BUNDLE: ${{ steps.bundle.outputs.cache-hit != 'true' && 'bundle' || '' }}
         run: JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh lib $BUNDLE host
-      - name: Turnip and libadrenotools (gpu-host --driver)
+      - name: Fetch verified PanVK driver and source notices
+        if: steps.driver.outputs.cache-hit != 'true'
+        run: |
+          bash scripts/prepare-nord3-panvk.sh "$RUNNER_TEMP/panvk"
+          echo "PANVK=$RUNNER_TEMP/panvk/libvulkan_panfrost.so" >> "$GITHUB_ENV"
+          echo "PANVK_NOTICES=$RUNNER_TEMP/panvk/NOTICES.txt" >> "$GITHUB_ENV"
+      - name: Turnip, PanVK and libadrenotools (gpu-host --driver)
         if: steps.driver.outputs.cache-hit != 'true'
         run: |
           brew install meson bison flex glslang
@@ -154,7 +160,15 @@ jobs:
 
       - name: APK
         run: |
-          scripts/build-apk.sh | tee build/apk.log
+          set -o pipefail
+          test -s build/gpu/driver/libvulkan_panfrost.so
+          echo 'f550a0066d7c3cd1afbb9be0f84d643f6dc2ccf73f8f369216217593f2a0a187  build/gpu/driver/libvulkan_panfrost.so' | shasum -a 256 -c -
+          VERSION_NAME="0.5-panvk-$(git rev-parse --short HEAD)" scripts/build-apk.sh | tee build/apk.log
+          unzip -p build/apk/idroid.apk lib/arm64-v8a/libvulkan_panfrost.so > "$RUNNER_TEMP/apk-panvk.so"
+          echo "f550a0066d7c3cd1afbb9be0f84d643f6dc2ccf73f8f369216217593f2a0a187  $RUNNER_TEMP/apk-panvk.so" | shasum -a 256 -c -
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/aapt2" dump badging build/apk/idroid.apk | grep -F "package: name='dev.idroid.panel.panvk'"
+          "$BT/apksigner" verify build/apk/idroid.apk
           # Every part is in it: build-apk.sh only warns about a missing one.
           if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
           NAME=iDroid-${GITHUB_REF_NAME//\//-}
@@ -170,7 +184,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ false }} # experimental build artifacts only; never publish a release
     needs: build
     runs-on: ubuntu-latest
     permissions:
