@@ -1,0 +1,10 @@
+# Nord 3 PanVK experiment
+
+Experimental integration, adapted from [LensusCode's upstream PR #730](https://github.com/tiann/iDroid/pull/730). Do not merge or distribute before validation.
+
+- Base: ac184562454323426cbbaac285577d56ba3e5501. Preserve existing Turnip modes and display queue replacement.
+- The current upstream patch series already has shaderOutputViewportIndex floor changes; do not apply the older PR's overlapping patch 0023.
+- Candidate driver: [PanVK G710 MC10](https://github.com/AkSinghSidhu/panvk-g710-mc10). Verify binary checksum, provenance and complete notices before building with PANVK and PANVK_NOTICES. Android API 35+ only.
+- First test the Android loader path; this particular ICD may require its own loader. Do not fake driver features. Verify PanVK driverID and Vulkan floor; inspect swapchain support, BC decode and synchronization.
+- Stock and Turnip remain available; no-panvk beside the guest root disables experimental probing. This source branch does not yet change the application ID. Before any device install, build with an isolated package ID, provider authority, sockets and shortcuts; never uninstall or overwrite the existing app or firmware.
+- Gates: compile all native and Java sources; inspect APK and licenses; isolated probe, display and fallback tests; sustained frame pacing, thermal and restart checks. No build or device tests have been performed.

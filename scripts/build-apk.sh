@@ -72,7 +72,7 @@ if [ -f build/gpu/host/bin/gpu-host ] && { [ -d build/gpu/bundle/reims-graphics.
     lib/arm64-v8a/libreims_vgpu_compile.so $GPU_ASSETS)
   # Turnip and what loads it (scripts/build-gpu.sh driver), which the host takes where the
   # device's own driver is below the floor (app/src/.../Gpu.java), with their licenses.
-  if [ -f build/gpu/driver/libvulkan_freedreno.so ]; then
+  if [ -f build/gpu/driver/libidroid_vulkan.so ] && { [ -f build/gpu/driver/libvulkan_freedreno.so ] || [ -f build/gpu/driver/libvulkan_panfrost.so ]; }; then
     cp build/gpu/driver/*.so "$O/lib/arm64-v8a/"
     DRIVER_LIBS="$(cd build/gpu/driver && ls *.so | sed 's|^|lib/arm64-v8a/|')"
     (cd "$O" && zip -q base.apk $DRIVER_LIBS)

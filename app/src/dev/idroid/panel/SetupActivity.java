@@ -39,8 +39,8 @@ import java.util.Locale;
 public final class SetupActivity extends Activity {
     private enum Step { WELCOME, DEVICE, GPU, BACKGROUND, FIRMWARE, FIRST_BOOT }
 
-    private static final int WHITE = 0xFFF5F5F7, GREY = 0xFF8E8E93, GREEN = 0xFF3DDC84, AMBER = 0xFFFFB340,
-            RED = 0xFFFF453A, CARD = 0xFF1C1C1E;
+    private static final int WHITE = 0xFFF5F5F7, GREY = 0xFF8E8E93, GREEN = 0xFF3DDC84, BLUE = 0xFF0A84FF,
+            AMBER = 0xFFFFB340, RED = 0xFFFF453A, CARD = 0xFF1C1C1E;
 
     private Step step = Step.WELCOME;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -344,10 +344,14 @@ public final class SetupActivity extends Activity {
             }
             return;
         }
-        int what = gpu == Gpu.Probe.YES ? R.string.gpu_ok : gpu == Gpu.Probe.APPS ? R.string.gpu_apps
+        int what = gpu == Gpu.Probe.YES ? R.string.gpu_ok
+                : gpu == Gpu.Probe.EXPERIMENTAL ? R.string.gpu_experimental
+                : gpu == Gpu.Probe.APPS ? R.string.gpu_apps
                 : gpu == Gpu.Probe.NO_HOST ? R.string.gpu_no_host : R.string.gpu_refused;
-        item(R.string.gpu_title, getString(what), gpu == Gpu.Probe.YES || gpu == Gpu.Probe.APPS ? GREEN : AMBER);
-        if (gpu != Gpu.Probe.YES && gpu != Gpu.Probe.APPS) {
+        int color = gpu == Gpu.Probe.YES || gpu == Gpu.Probe.APPS ? GREEN
+                : gpu == Gpu.Probe.EXPERIMENTAL ? BLUE : AMBER;
+        item(R.string.gpu_title, getString(what), color);
+        if (gpu == Gpu.Probe.NO_HOST || gpu == Gpu.Probe.REFUSED) {
             String detail = Gpu.probeDetail(this, gpu);
             text(body, detail, 14, GREY);
             Button copy = button(body, getString(R.string.gpu_copy), null);
@@ -664,7 +668,7 @@ public final class SetupActivity extends Activity {
     private void item(int label, String finding, int color) {
         LinearLayout row = new LinearLayout(this);
         TextView mark = new TextView(this);
-        mark.setText(color == GREEN ? "✓" : color == RED ? "✕" : "!");
+        mark.setText(color == GREEN ? "✓" : color == RED ? "✕" : color == BLUE ? "i" : "!");
         mark.setTextColor(color);
         mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         mark.setTypeface(Typeface.DEFAULT_BOLD);

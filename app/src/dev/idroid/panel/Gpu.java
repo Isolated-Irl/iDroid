@@ -50,7 +50,13 @@ final class Gpu {
      * as Qualcomm's for the Adreno 740 is (no shaderInt64).
      */
     static final String TURNIP = "libvulkan_freedreno.so";
+    static final String PANVK = "libvulkan_panfrost.so";
     private static final String SHIM = "libidroid_vulkan.so";
+    private enum Driver {
+        SYSTEM("system"), TURNIP("turnip"), PANVK("panvk");
+        final String id;
+        Driver(String id) { this.id = id; }
+    }
     /** Beside the root: the driver the last host that took a device had, "turnip" or "system". */
     private static final String DRIVER = "gpu-driver";
 
@@ -108,10 +114,12 @@ final class Gpu {
             }
             log.delete();
             boolean watch = Device.current(c) == Device.WATCH;
+            boolean panvkPhone = Device.current(c) != Device.MAC && !watch && carriesPanvk(c);
             boolean stuck = false;
-            for (int pass = 0; pass < (watch ? 2 : 1) && !stuck; pass++)
-            for (boolean turnip : drivers(c, home)) {
+            for (int pass = 0; pass < (watch || panvkPhone ? 2 : 1) && !stuck; pass++)
+            for (Driver drv : drivers(c, home)) {
                 boolean small = pass == 1;
+                if (small && !watch && drv != Driver.PANVK) continue;
                 // The frames go to this app's window through the relay the package carries for a
                 // host of another user (the development boot's): for this one it only connects.
                 // For debugging, a file gpu-host.args beside the root, one argument a line: the
@@ -119,7 +127,7 @@ final class Gpu {
                 // the driver's, so that they can change them.
                 List<String> cmd = new ArrayList<>();
                 cmd.add(host.getPath());
-                cmd.addAll(driver(c, turnip));
+                cmd.addAll(driver(c, drv));
                 List<String> flags = Kernel.lines(new File(home, "gpu-host.args"));
                 if (flags.isEmpty()) cmd.add("-v"); else cmd.addAll(flags);
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
@@ -140,15 +148,15 @@ final class Gpu {
                 Process p = launch(cmd, dir, log, small);
                 // It listens once it has its device: a moment where there is one.
                 if (listens(p, log, from, SOCKET)) {
-                    Log.i(TAG, "the GPU's host is up (" + (turnip ? "Turnip" : "the device's driver")
-                            + (small ? ", for the apps alone" : "") + ")");
-                    remember(c, home, turnip);
-                    List<String> o = options(c, home);
-                    if (small) Collections.addAll(o, "--gpu-not", "backboardd");
+                    Log.i(TAG, "the GPU's host is up (" + drv.id
+                            + (small && watch ? ", for the apps alone" : "") + ")");
+                    remember(c, home, drv);
+                    List<String> o = options(c, home, drv == Driver.PANVK);
+                    if (small && watch) Collections.addAll(o, "--gpu-not", "backboardd");
                     return o;
                 }
                 boolean ended = end(p);
-                Log.w(TAG, "the GPU's host did not start with " + (turnip ? "Turnip" : "the device's driver"));
+                Log.w(TAG, "the GPU's host did not start with " + drv.id);
                 // One that has not ended may still hold the socket: no other is tried.
                 if (!ended) { stuck = true; break; }
             }
@@ -160,7 +168,7 @@ final class Gpu {
     }
 
     /** APPS: for the apps alone, the window server compositing on the CPU (the second pass of `start`). */
-    enum Probe { YES, APPS, NO_HOST, REFUSED }
+    enum Probe { YES, EXPERIMENTAL, APPS, NO_HOST, REFUSED }
 
     /**
      * Can this device's GPU draw for iOS? The host is started as a boot starts it (without
@@ -177,20 +185,23 @@ final class Gpu {
         log.delete();
         try {
             boolean watch = Device.current(c) == Device.WATCH;
+            boolean panvkPhone = Device.current(c) != Device.MAC && !watch && carriesPanvk(c);
             boolean stuck = false;
-            for (int pass = 0; pass < (watch ? 2 : 1) && !stuck; pass++)
-            for (boolean turnip : drivers(c, null)) {
+            for (int pass = 0; pass < (watch || panvkPhone ? 2 : 1) && !stuck; pass++)
+            for (Driver drv : drivers(c, null)) {
+                boolean small = pass == 1;
+                if (small && !watch && drv != Driver.PANVK) continue;
                 List<String> cmd = new ArrayList<>();
                 cmd.add(host.getPath());
-                cmd.addAll(driver(c, turnip));
+                cmd.addAll(driver(c, drv));
                 Collections.addAll(cmd, "-v", SOCKET + "-probe");
                 long from = log.length();
                 Process p = launch(cmd, dir, log, pass == 1);
                 boolean up = listens(p, log, from, SOCKET + "-probe");
                 boolean ended = end(p);
                 if (up) {
-                    remember(c, home, turnip);
-                    return pass == 1 ? Probe.APPS : Probe.YES;
+                    remember(c, home, drv);
+                    return small && watch ? Probe.APPS : drv == Driver.PANVK ? Probe.EXPERIMENTAL : Probe.YES;
                 }
                 if (!ended) { stuck = true; break; }
             }
@@ -208,14 +219,30 @@ final class Gpu {
      * which driver takes the device, the device's own first again then; none given: the device's
      * own first).
      */
-    private static List<Boolean> drivers(Context c, File home) {
-        boolean carried = carriesTurnip(c);
-        boolean last = carried && home != null
-                && Kernel.lines(new File(home, DRIVER)).equals(java.util.Arrays.asList("turnip", stamp(c)));
-        List<Boolean> order = new ArrayList<>();
-        order.add(last);
-        if (carried) order.add(!last);
+    private static List<Driver> drivers(Context c, File home) {
+        List<Driver> order = new ArrayList<>();
+        order.add(Driver.SYSTEM);
+        if (carriesTurnip(c)) order.add(Driver.TURNIP);
+        if (Device.current(c) != Device.MAC && carriesPanvk(c)) order.add(Driver.PANVK);
+        if (home != null) {
+            List<String> saved = Kernel.lines(new File(home, DRIVER));
+            if (saved.size() == 2 && stamp(c).equals(saved.get(1))) {
+                for (int i = 0; i < order.size(); i++) {
+                    if (order.get(i).id.equals(saved.get(0))) {
+                        order.add(0, order.remove(i));
+                        break;
+                    }
+                }
+            }
+        }
         return order;
+    }
+
+    private static boolean carriesPanvk(Context c) {
+        File libs = new File(c.getApplicationInfo().nativeLibraryDir);
+        return android.os.Build.VERSION.SDK_INT >= 35
+                && new File(libs, PANVK).isFile() && new File(libs, SHIM).isFile()
+                && !new File(Kernel.home(c), "no-panvk").exists();
     }
 
     static boolean carriesTurnip(Context c) {
@@ -230,18 +257,25 @@ final class Gpu {
      * diamond-shaped black dots (docs/gpu/adreno-740-turnip.md). gpu-host.args comes after these
      * options and can override them for debugging.
      */
-    private static List<String> driver(Context c, boolean turnip) {
+    private static List<String> driver(Context c, Driver drv) {
         List<String> o = new ArrayList<>();
-        if (!turnip) return o;
+        if (drv == Driver.SYSTEM) return o;
+        if (drv == Driver.PANVK) {
+            Collections.addAll(o, "--env", "IDROID_VULKAN_DRIVER_NAME=" + PANVK,
+                    "--env", "PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1",
+                    "--env", "PANVK_DEBUG=noafbc",
+                    "--driver", c.getApplicationInfo().nativeLibraryDir);
+            return o;
+        }
         for (String env : TurnipMode.current(c).env) Collections.addAll(o, "--env", env);
         Collections.addAll(o, "--driver", c.getApplicationInfo().nativeLibraryDir);
         return o;
     }
 
     /** Records the driver that took the device, with this package's and this system's stamp. */
-    private static void remember(Context c, File home, boolean turnip) {
+    private static void remember(Context c, File home, Driver drv) {
         if (home == null) return;
-        String record = (turnip ? "turnip" : "system") + "\n" + stamp(c) + "\n";
+        String record = drv.id + "\n" + stamp(c) + "\n";
         try (OutputStream out = new FileOutputStream(new File(home, DRIVER))) {
             out.write(record.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
@@ -281,6 +315,11 @@ final class Gpu {
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log));
         b.environment().put("HOME", dir.getPath());
+        File mesaCache = new File(dir, "mesa-cache");
+        if (mesaCache.isDirectory() || mesaCache.mkdirs()) {
+            b.environment().put("MESA_SHADER_CACHE_DIR", mesaCache.getPath());
+            b.environment().put("MESA_SHADER_CACHE_MAX_SIZE", "512M");
+        }
         if (small) b.environment().put("M2V_SMALL_FLOOR", "1");
         b.environment().put("TMPDIR", new File(dir, "tmp").getPath());
         return b.start();
@@ -335,7 +374,8 @@ final class Gpu {
                     line = line.trim();
                     if (!line.contains("the device is below the runtime floor: it lacks")
                             && !line.contains("the device is below the runtime's floor: it lacks")
-                            && !line.startsWith("gpu-host:")) continue;
+                            && !line.startsWith("gpu-host:")
+                            && !line.startsWith("libidroid_vulkan:")) continue;
                     int limit = Math.min(1024, 4096 - detail.length() - (detail.length() > 0 ? 1 : 0));
                     if (limit < 2) break;
                     if (detail.length() > 0) detail.append('\n');
@@ -351,7 +391,7 @@ final class Gpu {
     }
 
     /** What scripts/boot-gpu.sh gives ikernel, and why, is said there. */
-    private static List<String> options(Context c, File home) {
+    private static List<String> options(Context c, File home, boolean panvk) {
         List<String> o = new ArrayList<>();
         Collections.addAll(o, "--gpu", SOCKET);
         // cameracaptured is off the GPU only with no ISP provider: with one, its Metal
@@ -380,6 +420,7 @@ final class Gpu {
         // is on, and lets them back to the guest's rate when saver goes off. While
         // saver is on the guest may pace above the 60 Hz panel until saver turns off.
         float allowed = allowedRate(c, false);
+        if (panvk) allowed = Math.min(60, allowed);
         if (allowed >= 10) Collections.addAll(o, "--refresh", String.valueOf(Math.round(allowed)));
         return o;
     }
